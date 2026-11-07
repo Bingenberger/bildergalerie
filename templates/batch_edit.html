@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="de">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Herrn Emrich-Förster sein Bild-Archiv - Batch Edit</title>
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/@yaireo/tagify/dist/tagify.css" rel="stylesheet" type="text/css" />
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='phosphor-icons.css') }}">
+    <script src="{{ url_for('static', filename='phosphor-icons.js') }}" defer></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        .gallery-card {
+            transition: transform 0.2s;
+        }
+
+        .gallery-card:hover {
+            transform: scale(1.02);
+        }
+
+        .tag-badge {
+            font-size: 0.8em;
+            margin-right: 0.2em;
+        }
+
+        .tags-look .tagify__dropdown__item {
+            display: inline-block;
+            border-radius: 3px;
+            padding: .3em .5em;
+            border: 1px solid #CCC;
+            background: #F3F3F3;
+            margin: .2em;
+            font-size: .85em;
+            color: black;
+            transition: 0s;
+        }
+
+        .img-thumbnail-small {
+            height: 60px;
+            width: 60px;
+            object-fit: cover;
+        }
+
+        tbody tr {
+            cursor: pointer;
+        }
+
+        .table-active {
+            --bs-table-accent-bg: rgba(var(--bs-primary-rgb), 0.1) !important;
+        }
+    </style>
+</head>
+
+<body>
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4">
+        <div class="container">
+            <a class="navbar-brand" href="/">Bild-Archiv Admin</a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarContent">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarContent">
+                <ul class="navbar-nav ms-auto align-items-center">
+                    <!-- Dark Mode Toggle -->
+                    <li class="nav-item me-2">
+                        <button class="btn btn-link nav-link" id="themeToggle" title="Dark/Light Mode">
+                            <i class="bi bi-moon-fill" id="themeIcon"></i>
+                        </button>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="/"><i class="bi bi-house"></i> Zur Galerie</a>
+                    </li>
+                    <li class="nav-item ms-2">
+                        <a class="nav-link" href="{{ url_for('admin.change_password') }}" title="Passwort ändern"><i
+                                class="bi bi-key"></i></a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="https://emrich.in/datenschutz/" target="_blank">Datenschutz</a>
+                    </li>
+                    <li class="nav-item">
+                </ul>
+                <ul class="navbar-nav ms-auto">
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ url_for('public.index') }}">Zurück zur Galerie</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link btn btn-outline-light ms-2" href="{{ url_for('admin.logout') }}"><i
+                                class="bi bi-box-arrow-right"></i> Logout</a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container mt-4">
+        <h2><i class="bi bi-collection"></i> Massenbearbeitung</h2>
+        <p class="text-muted">Wählen Sie Bilder aus und setzen Sie neue Eigenschaften. Tags werden hinzugefügt, KI-Tool
+            und Prompt werden überschrieben.</p>
+
+        <form method="GET" action="{{ url_for('admin.batch_edit') }}" class="row g-3 mb-4">
+            <div class="col-md-8">
+                <label class="form-label">Suche</label>
+                <input type="text" name="search" class="form-control"
+                    placeholder="Dateiname, Beschreibung oder Tag durchsuchen..." value="{{ search_query }}">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Pro Seite</label>
+                <select name="per_page" class="form-select">
+                    {% for option in [25, 50, 100, 250] %}
+                    <option value="{{ option }}" {% if per_page == option %}selected{% endif %}>{{ option }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-2 d-flex align-items-end gap-2">
+                <button type="submit" class="btn btn-primary w-100">Filtern</button>
+            </div>
+        </form>
+
+        <form method="POST" action="{{ url_for('admin.batch_edit') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="page" value="{{ images.page }}">
+            <input type="hidden" name="search_query" value="{{ search_query }}">
+            <input type="hidden" name="per_page" value="{{ per_page }}">
+            <div class="card mb-4 bg-light">
+                <div class="card-body">
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label">Tags hinzufügen</label>
+                            <input type="text" name="tags" class="form-control" placeholder="Tags eingeben...">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">Stil setzen</label>
+                            <input type="text" name="style" class="form-control" list="style-options"
+                                placeholder="z.B. aquarell-stil">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">KI-Tool setzen</label>
+                            <select name="ai_tool" class="form-select">
+                                <option value="">- Unverändert lassen -</option>
+                                <option value="midjourney">Midjourney</option>
+                                <option value="chatgpt">ChatGPT</option>
+                                <option value="gemini">Gemini</option>
+                                <option value="telli">Telli</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Prompt setzen</label>
+                            <textarea name="prompt" class="form-control" rows="1"
+                                placeholder="Neuen Prompt setzen (überschreibt existierende)..."></textarea>
+                        </div>
+                        <div class="col-md-2 d-flex grid gap-2 align-items-end">
+                            <button type="submit" name="action" value="update" class="btn btn-outline-primary w-100">
+                                <i class="bi bi-arrow-down-circle"></i> Anwenden
+                            </button>
+                        </div>
+                        <div class="col-md-2 d-flex align-items-end">
+                            <button type="submit" name="action" value="delete" class="btn btn-danger w-100"
+                                onclick="return confirm('Sind Sie sicher? Die ausgewählten Bilder werden unwiderruflich gelöscht!');">
+                                <i class="bi bi-trash"></i> Löschen
+                            </button>
+                        </div>
+                    </div>
+                    <div class="row g-3 mt-2">
+                        <div class="col-md-9">
+                            <label class="form-label">Beschreibung setzen</label>
+                            <textarea name="description" class="form-control" rows="1"
+                                placeholder="Neue Beschreibung..."></textarea>
+                        </div>
+                        <div class="col-md-3 d-flex align-items-end">
+                            <button type="button" id="batchAiBtn" class="btn btn-warning w-100">
+                                <i class="bi bi-stars"></i> KI-Automatik für Auswahl
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-hover align-middle">
+                    <thead class="table-dark">
+                        <tr>
+                            <th scope="col" style="width: 50px;"><input type="checkbox" id="selectAll"
+                                    class="form-check-input"></th>
+                            <th scope="col" style="width: 100px;">Bild</th>
+                            <th scope="col">Dateiname</th>
+                            <th scope="col">Stil</th>
+                            <th scope="col">Aktuelle Tags</th>
+                            <th scope="col">Tool / Prompt</th>
+                            <th scope="col">Beschreibung</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for img in images.items %}
+                        <tr>
+                            <td><input type="checkbox" name="image_ids" value="{{ img.id }}"
+                                    class="form-check-input image-checkbox"></td>
+                            <td><img src="{{ url_for('static', filename='thumbnails/' + img.webp_filename) }}"
+                                    class="img-thumbnail-small"></td>
+                            <td>{{ img.filename }}</td>
+                            <td>{% if img.style %}<span class="badge bg-secondary">{{ img.style }}</span>{% endif %}</td>
+                            <td>
+                                {% for tag in img.tags %}
+                                <span class="badge bg-secondary tag-badge">{{ tag.name }}</span>
+                                {% endfor %}
+                            </td>
+                            <td>
+                                {% if img.ai_tool %}<span class="badge bg-info text-dark mb-1">{{ img.ai_tool
+                                    }}</span><br>{% endif %}
+                                {% if img.prompt %}<small class="text-muted d-inline-block text-truncate"
+                                    style="max-width: 150px;">{{ img.prompt }}</small>{% endif %}
+                            </td>
+                            <td>
+                                <small class="text-muted">{{ img.description|truncate(100) if img.description else ''
+                                    }}</small>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </form>
+
+        <div class="d-flex justify-content-between align-items-center mt-3">
+            <small class="text-muted">
+                Seite {{ images.page }} von {{ images.pages or 1 }}{% if images.total %} | {{ images.total }} Treffer{% endif %}
+            </small>
+            <nav aria-label="Admin Pagination">
+                <ul class="pagination mb-0">
+                    <li class="page-item {% if not images.has_prev %}disabled{% endif %}">
+                        <a class="page-link"
+                            href="{{ url_for('admin.batch_edit', page=images.prev_num, search=search_query, per_page=per_page) if images.has_prev else '#' }}">&laquo;</a>
+                    </li>
+                    {% for page_num in images.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+                    {% if page_num %}
+                    <li class="page-item {% if page_num == images.page %}active{% endif %}">
+                        <a class="page-link"
+                            href="{{ url_for('admin.batch_edit', page=page_num, search=search_query, per_page=per_page) }}">{{ page_num }}</a>
+                    </li>
+                    {% else %}
+                    <li class="page-item disabled"><span class="page-link">...</span></li>
+                    {% endif %}
+                    {% endfor %}
+                    <li class="page-item {% if not images.has_next %}disabled{% endif %}">
+                        <a class="page-link"
+                            href="{{ url_for('admin.batch_edit', page=images.next_num, search=search_query, per_page=per_page) if images.has_next else '#' }}">&raquo;</a>
+                    </li>
+                </ul>
+            </nav>
+        </div>
+    </div>
+
+    <datalist id="style-options">
+        {% for style in style_choices %}
+        <option value="{{ style }}"></option>
+        {% endfor %}
+    </datalist>
+    <script src="https://cdn.jsdelivr.net/npm/@yaireo/tagify"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        document.addEventListener("DOMContentLoaded", function () {
+            const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+            // Row Selection Logic
+            var tableRows = document.querySelectorAll('tbody tr');
+            tableRows.forEach(function (row) {
+                row.addEventListener('click', function (e) {
+                    // Ignore clicks on links or Tagify/Input elements (except the checkbox itself handled below)
+                    if (e.target.tagName === 'A' || e.target.closest('tagify') || (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox')) {
+                        return;
+                    }
+
+                    var checkbox = row.querySelector('.image-checkbox');
+
+                    // If the user clicked directly on the checkbox, just toggle the class based on checked state
+                    if (e.target === checkbox) {
+                        if (checkbox.checked) {
+                            row.classList.add('table-active');
+                        } else {
+                            row.classList.remove('table-active');
+                        }
+                    } else {
+                        // User clicked the row -> toggle checkbox and class
+                        checkbox.checked = !checkbox.checked;
+                        if (checkbox.checked) {
+                            row.classList.add('table-active');
+                        } else {
+                            row.classList.remove('table-active');
+                        }
+                    }
+                });
+            });
+
+            // Select All Checkbox
+            document.getElementById('selectAll').addEventListener('change', function (e) {
+                var checkboxes = document.querySelectorAll('.image-checkbox');
+                checkboxes.forEach(function (cb) {
+                    cb.checked = e.target.checked;
+                    var row = cb.closest('tr');
+                    if (cb.checked) {
+                        row.classList.add('table-active');
+                    } else {
+                        row.classList.remove('table-active');
+                    }
+                });
+            });
+
+            // Tagify initialization for batch input
+            var input = document.querySelector('input[name="tags"]');
+            var tagify = new Tagify(input, {
+                delimiters: ",",
+                whitelist: [],
+                dropdown: {
+                    maxItems: 20,
+                    classname: "tags-look",
+                    enabled: 3,
+                    closeOnSelect: false
+                }
+            });
+
+            var controller;
+            tagify.on('input', function (e) {
+                var value = e.detail.value;
+                tagify.settings.whitelist.length = 0;
+                controller && controller.abort();
+                controller = new AbortController();
+
+                if (value.length >= 3) {
+                    tagify.loading(true);
+                    fetch('{{ url_for("public.search_tags") }}?query=' + value, { signal: controller.signal })
+                        .then(RES => RES.json())
+                        .then(function (newWhitelist) {
+                            tagify.settings.whitelist.push(...newWhitelist, ...tagify.value);
+                            tagify.loading(false).dropdown.show(value);
+                        });
+                }
+            });
+
+            // Dark Mode Toggle Logic
+            const toggle = document.getElementById('themeToggle');
+            const icon = document.getElementById('themeIcon');
+            const html = document.documentElement;
+
+            // Set initial icon
+            if (html.getAttribute('data-bs-theme') === 'dark') {
+                icon.classList.replace('bi-moon-fill', 'bi-sun-fill');
+            }
+
+            toggle.addEventListener('click', () => {
+                const currentTheme = html.getAttribute('data-bs-theme');
+                const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
+
+                html.setAttribute('data-bs-theme', newTheme);
+                localStorage.setItem('theme', newTheme);
+
+                // Update Icon
+                if (newTheme === 'dark') {
+                    icon.classList.replace('bi-moon-fill', 'bi-sun-fill');
+                } else {
+                    icon.classList.replace('bi-sun-fill', 'bi-moon-fill');
+                }
+            });
+
+            // Batch AI Button Logic
+            document.getElementById('batchAiBtn').addEventListener('click', function () {
+                // Get selected IDs
+                var selectedIds = [];
+                document.querySelectorAll('.image-checkbox:checked').forEach(function (cb) {
+                    selectedIds.push(cb.value);
+                });
+
+                if (selectedIds.length === 0) {
+                    alert('Bitte wählen Sie mindestens ein Bild aus.');
+                    return;
+                }
+
+                if (!confirm('Für ' + selectedIds.length + ' Bilder KI-Daten generieren? Dies kann einen Moment dauern.')) {
+                    return;
+                }
+
+                var btn = this;
+                var originalHtml = btn.innerHTML;
+                btn.disabled = true;
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Arbeite...';
+
+                fetch('{{ url_for("admin.generate_ai_metadata_batch") }}', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-Token': csrfToken
+                    },
+                    body: JSON.stringify({ image_ids: selectedIds })
+                })
+                    .then(response => response.json())
+                    .then(data => {
+                        if (data.status === 'success') {
+                            alert('Erfolgreich ' + data.processed + ' Bilder verarbeitet!');
+                            location.reload();
+                        } else {
+                            alert('Fehler: ' + data.message);
+                            btn.disabled = false;
+                            btn.innerHTML = originalHtml;
+                        }
+                    })
+                    .catch(error => {
+                        console.error('Error:', error);
+                        alert('Netzwerkfehler.');
+                        btn.disabled = false;
+                        btn.innerHTML = originalHtml;
+                    });
+            });
+        });
+    </script>
+</body>
+
+</html>

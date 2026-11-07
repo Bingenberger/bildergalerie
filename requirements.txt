@@ -1,0 +1,10 @@
+Flask
+Flask-SQLAlchemy
+Flask-Login
+Werkzeug
+Pillow
+gunicorn
+whitenoise
+google-genai
+python-dotenv
+tqdm

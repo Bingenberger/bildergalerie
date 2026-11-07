@@ -1,0 +1,15 @@
+.bi {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1em;
+    height: 1em;
+    line-height: 1;
+    vertical-align: -0.12em;
+}
+
+.bi svg {
+    width: 1em;
+    height: 1em;
+    display: block;
+}

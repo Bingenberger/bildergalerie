@@ -1,0 +1,22 @@
+# Daten und Medien gehören nie ins Repository (Datenschutz, Größe)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+instance/
+data/
+static/uploads/
+static/display/
+static/thumbnails/
+# Secrets
+.env
+.env.*
+key3.json
+*.json.key
+cookies.txt
+*.pem
+# Laufzeit
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

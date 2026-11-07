@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="de">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Bilder sammeln - Herrn Emrich-Förster sein Bild-Archiv</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='phosphor-icons.css') }}">
+    <script src="{{ url_for('static', filename='phosphor-icons.js') }}" defer></script>
+    <script>
+        (function () {
+            const savedTheme = localStorage.getItem('theme');
+            if (savedTheme) {
+                document.documentElement.setAttribute('data-bs-theme', savedTheme);
+            } else {
+                const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+                document.documentElement.setAttribute('data-bs-theme', systemTheme);
+            }
+        })();
+    </script>
+    <style>
+        .sticky-nav {
+            position: sticky;
+            top: 0;
+            z-index: 1020;
+            background-color: var(--bs-body-bg);
+            border-bottom: 1px solid var(--bs-border-color);
+        }
+
+        /* Hover Dropdown Styles from index.html */
+        .hover-dropdown {
+            position: relative;
+        }
+
+        .hover-dropdown-content {
+            display: none;
+            position: absolute;
+            right: 0;
+            top: 100%;
+            background-color: var(--bs-body-bg);
+            min-width: 320px;
+            box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
+            z-index: 1055;
+            border: 1px solid var(--bs-border-color);
+            border-radius: 0.375rem;
+            padding: 1rem;
+            margin-top: 0.5rem;
+        }
+
+        .hover-dropdown-content::before {
+            content: "";
+            position: absolute;
+            top: -0.5rem;
+            left: 0;
+            width: 100%;
+            height: 0.5rem;
+            background: transparent;
+        }
+
+        .hover-dropdown:hover .hover-dropdown-content,
+        .hover-dropdown-content:hover {
+            display: block;
+        }
+    </style>
+</head>
+
+<body>
+    {% include 'navbar.html' %}
+
+    <div class="container mb-5">
+        <div class="row justify-content-center">
+            <div class="col-md-8">
+                <div class="card shadow">
+                    <div class="card-header bg-primary text-white">
+                        <h4 class="mb-0"><i class="bi bi-collection"></i> Bilder sammeln</h4>
+                    </div>
+                    <div class="card-body">
+                        <p class="card-text">
+                            Hier können Sie eine Liste von Begriffen einfügen (ein Begriff pro Zeile).
+                            Das System sucht dann nach passenden Bildern anhand des Dateinamens.
+                            <br>
+                            <small class="text-muted">Hinweis: Leerzeichen werden bei der Suche durch Unterstriche
+                                ersetzt.</small>
+                        </p>
+
+                        <form method="POST" action="{{ url_for('public.collect') }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <div class="mb-3">
+                                <label for="wordlist" class="form-label">Wortliste</label>
+                                <textarea class="form-control" id="wordlist" name="wordlist" rows="10"
+                                    placeholder="Hund&#10;Katze&#10;Maus&#10;Ein schönes Bild" required></textarea>
+                            </div>
+
+                            {% if style_tags %}
+                            <div class="mb-3">
+                                <label class="form-label">Stil-Filter (Standard: Alle ausgewählt)</label>
+                                <div class="card card-body bg-light border-0">
+                                    <div class="row row-cols-2 row-cols-md-3 g-2">
+                                        {% for style in style_tags %}
+                                        <div class="col">
+                                            <div class="form-check">
+                                                <input class="form-check-input" type="checkbox" name="styles"
+                                                    value="{{ style }}" id="style{{ loop.index }}" checked>
+                                                <label class="form-check-label" for="style{{ loop.index }}">
+                                                    {{ style|capitalize }}
+                                                </label>
+                                            </div>
+                                        </div>
+                                        {% endfor %}
+                                    </div>
+                                    <div class="mt-2 small">
+                                        <a href="#" onclick="toggleCheckboxes(false); return false;">Alle abwählen</a> |
+                                        <a href="#" onclick="toggleCheckboxes(true); return false;">Alle auswählen</a>
+                                    </div>
+                                </div>
+                            </div>
+                            <script>
+                                function toggleCheckboxes(checked) {
+                                    document.querySelectorAll('input[name="styles"]').forEach(el => el.checked = checked);
+                                }
+                            </script>
+                            {% endif %}
+
+                            <div class="d-grid">
+                                <button type="submit" class="btn btn-primary">
+                                    <i class="bi bi-search"></i> Suchen & Sammeln
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Dark Mode Toggle Logic (Simple version for consistency)
+        document.addEventListener('DOMContentLoaded', () => {
+            const toggle = document.getElementById('themeToggle');
+            const icon = document.getElementById('themeIcon');
+            const html = document.documentElement;
+
+            if (html.getAttribute('data-bs-theme') === 'dark') {
+                icon.classList.replace('bi-moon-fill', 'bi-sun-fill');
+            }
+
+            toggle.addEventListener('click', () => {
+                const currentTheme = html.getAttribute('data-bs-theme');
+                const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
+                html.setAttribute('data-bs-theme', newTheme);
+                localStorage.setItem('theme', newTheme);
+                if (newTheme === 'dark') {
+                    icon.classList.replace('bi-moon-fill', 'bi-sun-fill');
+                } else {
+                    icon.classList.replace('bi-sun-fill', 'bi-moon-fill');
+                }
+            });
+
+            // Suggestion Logic Placeholder (Duplicate from index.html isn't ideal but keeps it working without external js file)
+            // Ideally we'd move this to static/js/main.js
+        });
+
+        function submitSuggestion() {
+            // ... same logic as index.html (or extracted) ...
+            // For now, let's assuming user won't use suggestion from this page often, 
+            // OR I should simple copy the function here to avoid errors.
+            var input = document.getElementById('suggestionInput');
+            var feedback = document.getElementById('suggestionFeedback');
+            var value = input.value.trim();
+            if (!value) return;
+            feedback.textContent = '';
+            fetch('/api/request_image', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').getAttribute('content')
+                },
+                body: JSON.stringify({ tag: value })
+            })
+                .then(response => response.json())
+                .then(data => {
+                    feedback.textContent = data.message;
+                    feedback.className = data.status === 'success' ? 'small text-success fw-bold' : 'small text-danger';
+                    if (data.status === 'success') input.value = '';
+                })
+                .catch(e => console.error(e));
+        }
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,76 @@
+<nav class="navbar navbar-expand-lg sticky-nav shadow-sm mb-4">
+    <div class="container">
+        <a class="navbar-brand" href="{{ url_for('public.index') }}">Herrn Emrich-Förster sein Bild-Archiv</a>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarContent">
+            <span class="navbar-toggler-icon"></span>
+        </button>
+        <div class="collapse navbar-collapse" id="navbarContent">
+            <ul class="navbar-nav ms-auto align-items-center">
+                <!-- Suggestion Hoverbox -->
+                <li class="nav-item me-2 hover-dropdown">
+                    <a class="nav-link btn btn-link text-decoration-none" href="#" style="cursor: default;">
+                        <i class="bi bi-lightbulb"></i> Bild vorschlagen
+                    </a>
+                    <div class="hover-dropdown-content">
+                        {% if current_user.is_authenticated %}
+                        <h6 class="mb-3">Bildwünsche verwalten</h6>
+                        <p class="mb-3">Offene Wünsche: <strong>{{ request_count }}</strong></p>
+                        <div class="d-grid">
+                            <a href="{{ url_for('admin.download_requests') }}" class="btn btn-primary btn-sm">
+                                <i class="bi bi-download"></i> Liste herunterladen (.md)
+                            </a>
+                        </div>
+                        {% else %}
+                        <h6 class="mb-2">Welches Bild fehlt?</h6>
+                        <p class="small text-muted mb-2">Bitte nur ein Wort oder eine kurze Wortgruppe.</p>
+                        <div class="input-group mb-2">
+                            <input type="text" id="suggestionInput" class="form-control form-control-sm"
+                                placeholder="z.B. Einhorn" maxlength="30">
+                            <button class="btn btn-primary btn-sm" type="button"
+                                onclick="submitSuggestion()">Senden</button>
+                        </div>
+                        <div id="suggestionFeedback" class="small"></div>
+                        {% endif %}
+                    </div>
+                </li>
+
+                <!-- Collect Feature -->
+                <li class="nav-item">
+                    <a class="nav-link" href="{{ url_for('public.collect') }}"><i class="bi bi-basket"></i> Collect</a>
+                </li>
+
+                <!-- Dark Mode Toggle -->
+                <li class="nav-item me-2">
+                    <button class="btn btn-link nav-link" id="themeToggle" title="Dark/Light Mode">
+                        <i class="bi bi-moon-fill" id="themeIcon"></i>
+                    </button>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="https://emrich.in/impressum/" target="_blank">Impressum</a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="https://emrich.in/datenschutz/" target="_blank">Datenschutz</a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="{{ url_for('public.license') }}">Lizenz</a>
+                </li>
+            </ul>
+            <div class="d-flex align-items-center">
+                {% if current_user.is_authenticated %}
+                <a href="{{ url_for('admin.upload') }}" class="btn btn-outline-success btn-sm"><i class="bi bi-upload"></i> Upload</a>
+                <a href="{{ url_for('admin.fix_uploads') }}" class="btn btn-outline-secondary btn-sm mx-1"><i
+                        class="bi bi-wrench-adjustable-circle"></i> Tag Repair</a>
+                <a href="{{ url_for('admin.batch_edit') }}" class="btn btn-outline-warning btn-sm mx-1"><i
+                        class="bi bi-collection"></i> Batch Edit</a>
+                <a href="{{ url_for('admin.change_password') }}" class="btn btn-outline-secondary btn-sm me-1"
+                    title="Passwort ändern"><i class="bi bi-key"></i></a>
+                <a href="{{ url_for('admin.logout') }}" class="btn btn-outline-danger btn-sm"><i class="bi bi-box-arrow-right"></i>
+                    Logout</a>
+                {% else %}
+                <a href="{{ url_for('admin.login') }}" class="btn btn-outline-primary btn-sm"><i class="bi bi-person-lock"></i> Admin
+                    Login</a>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</nav>
