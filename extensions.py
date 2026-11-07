@@ -4,4 +4,4 @@ from ai_manager import AIManager
 
 db = SQLAlchemy()
 login_manager = LoginManager()
-ai_manager = AIManager()
+ai_manager = AIManager()  # bleibt ohne GALLERY_AI_KEY_FILE ausgeschaltet

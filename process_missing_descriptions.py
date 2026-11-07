@@ -4,17 +4,14 @@ from tqdm import tqdm
 from app import create_app
 from extensions import db
 from models import Image, Tag
+from extensions import ai_manager
 app = create_app()
-from ai_manager import AIManager
 
 def process_images():
-    # Initialize AI Manager
-    ai_manager = AIManager()
     per_image_delay = float(os.environ.get("GEMINI_IMAGE_DELAY", "0.5"))
-    
-    # Check if Gemini client is available
-    if not ai_manager.client:
-        print("Error: Gemini client could not be initialized. Please verify key3.json and Google credentials.")
+
+    if not ai_manager.enabled:
+        print("KI-Metadaten sind aus: GALLERY_AI_KEY_FILE (Service-Account-JSON) ist nicht gesetzt.")
         return
 
     with app.app_context():

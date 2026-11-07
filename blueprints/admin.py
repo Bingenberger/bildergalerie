@@ -1,8 +1,9 @@
 import os
 import json
 import hashlib
-import uuid
-from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, make_response, current_app
+import secrets
+import time
+from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, make_response, current_app, session
 from flask_login import login_user, logout_user, login_required, current_user
 from sqlalchemy import or_
 from sqlalchemy.orm import selectinload
@@ -10,27 +11,46 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.utils import secure_filename
 from extensions import db, login_manager, ai_manager
 from models import User, Image, Tag, ImageRequest
-from utils import (create_thumbnail, create_display_image, 
+from security import login_allowed, login_succeeded
+from utils import (create_thumbnail, create_display_image,
                    extract_tag_from_filename, cleanup_orphaned_tags,
                    validate_image_upload, split_style_and_tags,
-                   get_style_choices, normalize_style_name)
+                   get_style_choices, normalize_style_name, display_size,
+                   detected_extension)
+
+MIN_PASSWORD_LENGTH = 12
+# Vergleichswert, damit unbekannte Namen gleich lange prüfen wie bekannte
+_DUMMY_HASH = generate_password_hash(secrets.token_urlsafe(16))
 
 admin_bp = Blueprint('admin', __name__)
 
 @admin_bp.route('/login', methods=['GET', 'POST'])
 def login():
     if request.method == 'POST':
-        user = User.query.filter_by(username=request.form['username']).first()
-        if user and check_password_hash(user.password, request.form['password']):
+        username = request.form.get('username', '').strip()[:50]
+        password = request.form.get('password', '')[:256]
+        user = User.query.filter_by(username=username).first() if username else None
+        if not login_allowed(username, user is not None):
+            flash('Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.')
+            return render_template('login.html'), 429
+        valid = check_password_hash(user.password if user and user.password else _DUMMY_HASH, password)
+        expired = bool(user and user.bootstrap_expires_at and user.bootstrap_expires_at < time.time())
+        if user and valid and not expired:
+            login_succeeded(username)
+            session.clear()  # neue Sitzung, neues CSRF-Token
             login_user(user)
+            if user.must_change_password:
+                return redirect(url_for('admin.change_password'))
             return redirect(url_for('public.index'))
-        flash('Ungültige Anmeldedaten')
+        flash('Erstzugang abgelaufen. Bitte neu einrichten.' if expired and valid else 'Ungültige Anmeldedaten')
+        return render_template('login.html'), 401
     return render_template('login.html')
 
-@admin_bp.route('/logout')
+@admin_bp.route('/logout', methods=['POST'])
 @login_required
 def logout():
     logout_user()
+    session.clear()
     return redirect(url_for('public.index'))
 
 @admin_bp.route('/change_password', methods=['GET', 'POST'])
@@ -41,16 +61,26 @@ def change_password():
         new_password = request.form.get('new_password')
         confirm_password = request.form.get('confirm_password')
 
-        if not check_password_hash(current_user.password, old_password):
+        if not check_password_hash(current_user.password, old_password or ''):
             flash('Altes Passwort ist falsch.', 'danger')
             return redirect(url_for('admin.change_password'))
         
         if new_password != confirm_password:
             flash('Neue Passwörter stimmen nicht überein.', 'danger')
             return redirect(url_for('admin.change_password'))
-        
-        current_user.password = generate_password_hash(new_password)
+
+        if not new_password or len(new_password) < MIN_PASSWORD_LENGTH or new_password == old_password:
+            flash(f'Das neue Passwort braucht mindestens {MIN_PASSWORD_LENGTH} Zeichen und muss sich vom alten unterscheiden.', 'danger')
+            return redirect(url_for('admin.change_password'))
+
+        user = current_user._get_current_object()
+        user.password = generate_password_hash(new_password)
+        user.must_change_password = False
+        user.bootstrap_expires_at = None
+        # Andere Sitzungen enden; diese bleibt angemeldet
+        user.session_version = (user.session_version or 0) + 1
         db.session.commit()
+        login_user(user)
         flash('Passwort erfolgreich geändert.', 'success')
         return redirect(url_for('public.index'))
 
@@ -66,20 +96,22 @@ def upload():
             return jsonify({"status": "error", "message": validation_error}), 400
 
         content = file.read()
-        file_hash = hashlib.md5(content).hexdigest()
+        file_hash = hashlib.md5(content).hexdigest()  # nur zur Dubletten-Erkennung
         file.seek(0)
 
         existing_image = Image.query.filter_by(file_hash=file_hash).first()
         if existing_image:
             return jsonify({"status": "error", "message": "Dieses Bild existiert bereits!"}), 409
 
-        original_filename = secure_filename(file.filename)
-        base_name, extension = os.path.splitext(original_filename)
+        # Dateiname: bereinigter Wortstamm (für Schlagwort und Sammelsuche) + zufälliger Anteil;
+        # die Endung folgt dem erkannten Bildformat, nicht der hochgeladenen Endung.
+        base_name = os.path.splitext(secure_filename(file.filename))[0][:80].strip('._-')
         if not base_name:
-            return jsonify({"status": "error", "message": "Dateiname ist ungültig."}), 400
-
-        unique_suffix = uuid.uuid4().hex[:8]
-        filename = f"{base_name}_{unique_suffix}{extension.lower()}"
+            base_name = "bild"
+        extension = detected_extension(file)
+        filename = f"{base_name}_{secrets.token_hex(6)}{extension}"
+        while Image.query.filter_by(filename=filename).first():
+            filename = f"{base_name}_{secrets.token_hex(6)}{extension}"
         save_path = os.path.join(current_app.config['UPLOAD_FOLDER'], filename)
 
         try:
@@ -87,9 +119,10 @@ def upload():
 
             create_thumbnail(filename)
             create_display_image(filename)
+            width, height = display_size(filename)
 
             auto_tag_name = extract_tag_from_filename(file.filename)
-            img = Image(filename=filename, reviewed=False, file_hash=file_hash)
+            img = Image(filename=filename, reviewed=False, file_hash=file_hash, width=width, height=height)
 
             if auto_tag_name:
                 tag = Tag.query.filter_by(name=auto_tag_name).first()
@@ -103,8 +136,11 @@ def upload():
         except Exception as e:
             db.session.rollback()
             current_app.logger.error(f"Fehler beim Upload von {file.filename}: {e}")
-            if os.path.exists(save_path):
-                os.remove(save_path)
+            for folder, name in ((current_app.config['UPLOAD_FOLDER'], filename),
+                                 (current_app.config['THUMBNAIL_FOLDER'], os.path.splitext(filename)[0] + '.webp'),
+                                 (current_app.config['DISPLAY_FOLDER'], os.path.splitext(filename)[0] + '.webp')):
+                if os.path.exists(os.path.join(folder, name)):
+                    os.remove(os.path.join(folder, name))
             return jsonify({"status": "error", "message": "Upload fehlgeschlagen."}), 500
 
         return jsonify({"status": "success", "image_id": img.id}), 200
@@ -399,6 +435,8 @@ def download_requests():
 @admin_bp.route('/api/generate_ai_metadata/<int:image_id>', methods=['POST'])
 @login_required
 def generate_ai_metadata(image_id):
+    if not ai_manager.enabled:
+        return jsonify({'status': 'error', 'message': 'KI-Metadaten sind nicht eingerichtet.'}), 503
     img = Image.query.get_or_404(image_id)
     thumbnail_path = os.path.join(current_app.config['THUMBNAIL_FOLDER'], img.webp_filename)
     display_path = os.path.join(current_app.config['DISPLAY_FOLDER'], img.webp_filename)
@@ -426,8 +464,10 @@ def generate_ai_metadata(image_id):
 @admin_bp.route('/api/generate_ai_metadata_batch', methods=['POST'])
 @login_required
 def generate_ai_metadata_batch():
+    if not ai_manager.enabled:
+        return jsonify({'status': 'error', 'message': 'KI-Metadaten sind nicht eingerichtet.'}), 503
     data = request.get_json(silent=True) or {}
-    image_ids = data.get('image_ids', [])
+    image_ids = [i for i in data.get('image_ids', []) if isinstance(i, int)][:100]
     count = 0
     
     for img_id in image_ids:

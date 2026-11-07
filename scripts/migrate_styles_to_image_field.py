@@ -19,11 +19,10 @@ def main():
     from app import create_app
     from extensions import db
     from models import Image, Tag
-    from utils import cleanup_orphaned_tags, extract_style_from_tag_names, is_style_tag, ensure_style_schema
+    from utils import cleanup_orphaned_tags, extract_style_from_tag_names, is_style_tag
 
     app = create_app()
     with app.app_context():
-        ensure_style_schema()
 
         migrated_images = 0
         already_had_style = 0

@@ -3,10 +3,22 @@ import json
 import zipfile
 import tempfile
 import time
-from flask import Blueprint, render_template, request, jsonify, make_response, send_from_directory, send_file, flash, redirect, url_for, after_this_request, current_app, session
+from flask import Blueprint, render_template, request, jsonify, send_file, flash, redirect, url_for, after_this_request, current_app, session
+from flask_login import current_user
 from extensions import db
 from models import Image, Tag, ImageRequest
 from utils import get_style_choices
+
+MAX_COLLECT_TERMS = 200
+MAX_ZIP_IMAGES = 200
+
+
+def visible_images():
+    """Nicht freigegebene Bilder sehen nur Angemeldete."""
+    query = Image.query
+    if not current_user.is_authenticated:
+        query = query.filter(Image.reviewed.is_(True))
+    return query
 
 public_bp = Blueprint('public', __name__)
 
@@ -19,7 +31,7 @@ def index():
     page = request.args.get('page', 1, type=int)
     per_page = 24
 
-    query = Image.query
+    query = visible_images()
     needs_distinct = False
 
     # 1. Filter by specific tags (AND)
@@ -28,7 +40,7 @@ def index():
         try:
             tag_data = json.loads(filter_styles_json)
             if isinstance(tag_data, list):
-                filter_styles = [t.get('value', '').strip().lower() for t in tag_data if 'value' in t]
+                filter_styles = [str(t.get('value', '')).strip().lower() for t in tag_data if isinstance(t, dict) and 'value' in t]
                 if filter_styles:
                     query = query.filter(Image.style.in_(filter_styles))
         except json.JSONDecodeError:
@@ -40,7 +52,7 @@ def index():
         try:
              tag_data = json.loads(search_query)
              if isinstance(tag_data, list):
-                 search_terms = [t.get('value', '') for t in tag_data if 'value' in t]
+                 search_terms = [str(t.get('value', '')) for t in tag_data if isinstance(t, dict) and 'value' in t]
                  query = query.join(Image.tags).filter(Tag.name.in_(search_terms))
                  search_query = " ".join(search_terms)
                  needs_distinct = True
@@ -68,7 +80,6 @@ def index():
     query = query.order_by(Image.id.desc())
     images = query.paginate(page=page, per_page=per_page, error_out=False)
     
-    from flask_login import current_user
     request_count = 0
     if current_user.is_authenticated:
         request_count = ImageRequest.query.count()
@@ -104,8 +115,8 @@ def search_tags():
 @public_bp.route('/api/request_image', methods=['POST'])
 def request_image():
     import re
-    data = request.get_json()
-    if not isinstance(data, dict) or 'tag' not in data:
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get('tag'), str):
         return jsonify({'status': 'error', 'message': 'Kein Begriff eingegeben.'}), 400
 
     last_request_at = session.get('last_image_request_at', 0)
@@ -133,6 +144,9 @@ def request_image():
     if ImageRequest.query.filter_by(tag_request=tag_name).first():
         return jsonify({'status': 'exists', 'message': 'Dieser Wunsch wurde schon gemeldet.'})
 
+    if ImageRequest.query.count() >= current_app.config['MAX_OPEN_IMAGE_REQUESTS']:
+        return jsonify({'status': 'error', 'message': 'Die Wunschliste ist gerade voll. Bitte später erneut versuchen.'}), 429
+
     new_request = ImageRequest(tag_request=tag_name)
     db.session.add(new_request)
     db.session.commit()
@@ -142,7 +156,8 @@ def request_image():
 
 @public_bp.route('/download/<filename>')
 def download(filename):
-    return send_from_directory(current_app.config['UPLOAD_FOLDER'], filename, as_attachment=True)
+    from api import send_media
+    return send_media('UPLOAD_FOLDER', filename, as_attachment=True)
 
 @public_bp.route('/license')
 def license():
@@ -156,7 +171,7 @@ def collect():
         wordlist = request.form.get('wordlist', '')
         selected_styles = [style.strip().lower() for style in request.form.getlist('styles') if style.strip()]
 
-        lines = [line.strip() for line in wordlist.split('\n') if line.strip()]
+        lines = [line.strip()[:60] for line in wordlist.split('\n') if line.strip()][:MAX_COLLECT_TERMS]
         found_images = []
         not_found = []
         seen_ids = set()
@@ -168,7 +183,8 @@ def collect():
             
             search_term = term.replace(' ', '_')
             try:
-                query = Image.query.filter(Image.filename.ilike(f"{search_term}%"))
+                escaped = search_term.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+                query = visible_images().filter(Image.filename.ilike(f"{escaped}%", escape='\\'))
                 if selected_styles:
                     query = query.filter(Image.style.in_(selected_styles))
                 
@@ -190,7 +206,7 @@ def collect():
 
 @public_bp.route('/collect/download', methods=['POST'])
 def collect_download():
-    image_ids = request.form.getlist('image_ids')
+    image_ids = [int(i) for i in request.form.getlist('image_ids') if i.isdigit()][:MAX_ZIP_IMAGES]
     if not image_ids:
         flash("Keine Bilder zum Download ausgewählt.", "warning")
         return redirect(url_for('public.collect'))
@@ -202,7 +218,7 @@ def collect_download():
     try:
         with zipfile.ZipFile(zip_path, 'w') as zipf:
             for img_id in image_ids:
-                img = Image.query.get(img_id)
+                img = visible_images().filter(Image.id == img_id).first()
                 if img:
                     file_path = os.path.join(current_app.config['UPLOAD_FOLDER'], img.filename)
                     if os.path.exists(file_path):

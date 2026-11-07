@@ -64,8 +64,11 @@
                         class="bi bi-collection"></i> Batch Edit</a>
                 <a href="{{ url_for('admin.change_password') }}" class="btn btn-outline-secondary btn-sm me-1"
                     title="Passwort ändern"><i class="bi bi-key"></i></a>
-                <a href="{{ url_for('admin.logout') }}" class="btn btn-outline-danger btn-sm"><i class="bi bi-box-arrow-right"></i>
-                    Logout</a>
+                <form method="POST" action="{{ url_for('admin.logout') }}" class="d-inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-outline-danger btn-sm"><i class="bi bi-box-arrow-right"></i>
+                        Logout</button>
+                </form>
                 {% else %}
                 <a href="{{ url_for('admin.login') }}" class="btn btn-outline-primary btn-sm"><i class="bi bi-person-lock"></i> Admin
                     Login</a>

@@ -2,7 +2,7 @@ import os
 import re
 from PIL import Image as PILImage
 from flask import current_app
-from sqlalchemy import func, inspect, text
+from sqlalchemy import func
 from extensions import db
 from models import Image, Tag
 
@@ -44,6 +44,41 @@ def create_display_image(filename):
         current_app.logger.error(f"Fehler beim Erstellen des Display-Bildes für {filename}: {e}")
 
 
+# Dateisignaturen der erlaubten Formate -> Pillow-Formatname und gespeicherte Endung
+SIGNATURES = (
+    (b"\x89PNG\r\n\x1a\n", "PNG", ".png"),
+    (b"\xff\xd8\xff", "JPEG", ".jpg"),
+    (b"GIF87a", "GIF", ".gif"),
+    (b"GIF89a", "GIF", ".gif"),
+)
+
+
+def sniff_format(head):
+    for signature, pil_format, extension in SIGNATURES:
+        if head.startswith(signature):
+            return pil_format, extension
+    if len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "WEBP", ".webp"
+    return None, None
+
+
+def detected_extension(file_storage):
+    file_storage.stream.seek(0)
+    head = file_storage.stream.read(16)
+    file_storage.stream.seek(0)
+    return sniff_format(head)[1] or ".png"
+
+
+def display_size(filename):
+    """Maße der Anzeigeversion (None, None, wenn sie fehlt)."""
+    path = os.path.join(current_app.config['DISPLAY_FOLDER'], os.path.splitext(filename)[0] + '.webp')
+    try:
+        with PILImage.open(path) as img:
+            return img.size
+    except (OSError, ValueError):
+        return None, None
+
+
 def allowed_image_extension(filename, allowed_extensions):
     if '.' not in filename:
         return False
@@ -59,9 +94,19 @@ def validate_image_upload(file_storage, allowed_extensions):
         allowed = ", ".join(f".{ext}" for ext in allowed_extensions)
         return f"Ungültiger Dateityp. Erlaubt sind: {allowed}."
 
+    file_storage.stream.seek(0)
+    expected_format, _ = sniff_format(file_storage.stream.read(16))
+    file_storage.stream.seek(0)
+    if expected_format is None:
+        return "Die Datei ist kein unterstütztes Bild (PNG, JPEG, GIF oder WebP)."
+
     try:
-        file_storage.stream.seek(0)
         with PILImage.open(file_storage.stream) as img:
+            if img.format != expected_format:
+                return "Dateiinhalt und Bildformat passen nicht zusammen."
+            width, height = img.size
+            if width * height > current_app.config.get('MAX_IMAGE_PIXELS', 40_000_000):
+                return "Das Bild ist zu groß oder potenziell schädlich."
             img.verify()
     except PILImage.DecompressionBombError:
         return "Das Bild ist zu groß oder potenziell schädlich."
@@ -119,16 +164,6 @@ def get_style_choices():
     )
     return [row[0] for row in rows if row[0]]
 
-
-def ensure_style_schema():
-    inspector = inspect(db.engine)
-    image_columns = {column["name"] for column in inspector.get_columns("image")}
-    if "style" not in image_columns:
-        db.session.execute(text("ALTER TABLE image ADD COLUMN style VARCHAR(80)"))
-        db.session.commit()
-
-    db.session.execute(text("CREATE INDEX IF NOT EXISTS ix_image_style ON image (style)"))
-    db.session.commit()
 
 def extract_tag_from_filename(filename):
     """Extracts a tag from the filename by removing extension and UUID suffix."""

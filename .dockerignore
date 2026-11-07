@@ -1,0 +1,15 @@
+.git
+.venv
+__pycache__
+*.pyc
+*.db
+instance
+data
+static/uploads
+static/display
+static/thumbnails
+.env
+.env.*
+key3.json
+cookies.txt
+tests/__pycache__
