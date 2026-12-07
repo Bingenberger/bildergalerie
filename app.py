@@ -67,6 +67,11 @@ def create_app(config_class=Config, overrides=None):
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "same-origin")
         response.headers.setdefault("Content-Security-Policy", CSP)
+        # Öffentliche Galerie: API und Bilder dürfen auch Browser fremder Seiten lesen (z. B. die
+        # HTML-Fassung von abgen). Nur anonym und ohne Anmeldedaten – „*“ schließt Cookies aus.
+        if (app.config["PUBLIC"] and not current_user.is_authenticated
+                and request.path.startswith(("/api/v1/", "/media/"))):
+            response.headers["Access-Control-Allow-Origin"] = "*"
         if current_user.is_authenticated:
             response.headers["Cache-Control"] = "no-store"
             response.headers["Vary"] = "Cookie"

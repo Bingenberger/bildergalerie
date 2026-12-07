@@ -39,6 +39,7 @@
 - Nicht freigegebene Bilder sehen nur Angemeldete; die API zeigt sie nie.
 - Alle Oberflächen-Bibliotheken und Schriften liegen unter `static/vendor` (keine Abrufe fremder Server).
 - Sicherheitskopfzeilen: CSP ohne fremde Quellen, `frame-ancestors 'none'`, `nosniff`.
+- CORS nur bei öffentlicher Galerie, nur für `/api/v1/*` und `/media/*` und nur anonym (`Access-Control-Allow-Origin: *`, ohne Anmeldedaten).
 
 ## Standalone
 
