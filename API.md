@@ -10,7 +10,10 @@ Grundschultafel; Änderungen nur abwärtskompatibel (neue Felder), sonst `/api/v
   `Authorization: Bearer <token>`; das Token liegt in der Datei aus `GALLERY_API_TOKEN_FILE`.
   Ohne Token-Datei gibt es dann keinen anonymen Zugriff. Das Token öffnet nur API und Bilder,
   nicht die Oberfläche.
-- Kein CORS: Die API ist für Server-zu-Server-Abrufe gedacht (die Tafel holt alles serverseitig ab).
+- CORS: Bei öffentlicher Galerie tragen `/api/v1/*` und `/media/*` für nicht angemeldete Anfragen
+  `Access-Control-Allow-Origin: *`, damit auch Browser-Anwendungen (z. B. die HTML-Fassung von abgen)
+  suchen und Bilder laden können. Ohne Anmeldedaten (`*` schließt Cookies aus); eine private Galerie
+  und angemeldete Sitzungen bekommen keine Freigabe.
 
 ## Endpunkte
 

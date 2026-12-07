@@ -106,3 +106,30 @@ def test_media_rejects_traversal_and_foreign_files(app, client):
                  "/media/display/nicht-vorhanden.webp", "/media/display/" + filename.replace(".png", ".svg"),
                  "/media/display/secret.webp", "/download/..%2F..%2Fdb%2Fgallery.db"):
         assert client.get(path).status_code == 404, path
+
+
+def test_public_api_and_media_allow_browser_reads(app, client):
+    """Öffentliche Galerie: API und Bilder sind auch aus dem Browser lesbar (CORS, ohne Anmeldedaten)."""
+    _, filename = add_image(app)
+    stem = filename.rsplit(".", 1)[0]
+    origin = {"Origin": "null"}
+    for path in ("/api/v1/images", "/api/v1/tags", f"/media/thumbnails/{stem}.webp", f"/media/display/{stem}.webp"):
+        response = client.get(path, headers=origin)
+        assert response.status_code == 200, path
+        assert response.headers["Access-Control-Allow-Origin"] == "*", path
+        assert "Access-Control-Allow-Credentials" not in response.headers, path
+    # Oberfläche, Downloads der Originale und schreibende Endpunkte bleiben ohne Freigabe
+    for path in ("/", "/license", f"/download/{filename}"):
+        assert "Access-Control-Allow-Origin" not in client.get(path, headers=origin).headers, path
+
+
+def test_no_browser_reads_for_logged_in_users_or_private_gallery(app, client, make_app):
+    _, filename = add_image(app)
+    create_user(app)
+    login(client)
+    assert "Access-Control-Allow-Origin" not in client.get("/api/v1/images", headers={"Origin": "null"}).headers
+    private = make_app(PUBLIC=False, API_TOKEN="t" * 43)
+    response = private.test_client().get("/api/v1/images", headers={"Origin": "null",
+                                                                    "Authorization": "Bearer " + "t" * 43})
+    assert response.status_code == 200
+    assert "Access-Control-Allow-Origin" not in response.headers
